@@ -1,36 +1,106 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paytm_shield/risk.dart' as risk;
+import 'package:paytm_shield/risk.dart';
+import 'package:paytm_shield/main.dart';
+import 'package:flutter/material.dart';
 
 void main() {
-  test('Screen sharing always prompts a PIN exposure warning', () {
-    for (var n = 0; n < 16; n++) {
-      bool bit(int i) => n & (1 << i) != 0;
-      expect(
-        risk.classify(bit(3) ? 2001 : 2000, bit(2), bit(1), true, bit(0)),
-        risk.Pattern.remoteAccess,
-      );
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Engine engine;
+  setUpAll(() async {
+    engine = await Engine.load();
+  });
+  test('Dart forest reproduces sklearn predictions', () {
+    for (final pair in engine.data['checks']) {
+      expect(engine.predict(List<num>.from(pair[0])), closeTo(pair[1], 1e-6));
     }
   });
-  test('Default checkout and individual demo signals', () {
-    expect(
-      risk.classify(12500, true, false, false, false),
-      risk.Pattern.routine,
+  test('Consent and sharing priority across all flag combinations', () {
+    for (int i = 0; i < 32; i++) {
+      final p = Payment(
+        'Test',
+        i.isOdd ? 2000 : 2001,
+        '',
+        fresh: i & 2 != 0,
+        call: i & 4 != 0,
+        share: i & 8 != 0,
+        link: i & 16 != 0,
+      );
+      expect(p.inputs.sublist(3, 6), [-1, -1, -1]);
+      expect(engine.assess(p).hold, isFalse);
+      p.consent = true;
+      final r = engine.assess(p);
+      expect(r.hold, p.share);
+      if (p.share) expect(r.score, greaterThanOrEqualTo(95));
+    }
+  });
+  test('Pitch scenarios and unknown messages', () {
+    for (final s in scenarios.keys.take(5)) {
+      final p = scenarios[s]!()..consent = true;
+      expect(engine.assess(p).label, s);
+      expect(engine.assess(p).score, greaterThanOrEqualTo(70));
+    }
+    expect(engine.assess(scenarios['Routine purchase']!()).score, lessThan(40));
+    expect(engine.classify('xyzzy'), 'Unknown');
+    expect(engine.classify('your kyc expired update kyc now'), 'KYC');
+    expect(engine.classify('guaranteed investment returns'), 'Investment');
+  });
+  test('UPI parser reports destination and rejects ambiguous addresses', () {
+    expect(inspectLink('upi://pay?pa=a%40demo&am=300'), contains('a@demo'));
+    expect(inspectLink('upi://pay?pa=a@demo&pa=b@demo'), contains('Ambiguous'));
+  });
+  Future<void> tap(WidgetTester t, String label) async {
+    t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    await t.pumpAndSettle();
+    final f = find.text(label);
+    await t.scrollUntilVisible(
+      f,
+      180,
+      scrollable: find.byType(Scrollable).first,
     );
-    expect(
-      risk.classify(12500, true, true, false, false),
-      risk.Pattern.impersonation,
-    );
-    expect(
-      risk.classify(12500, true, false, true, false),
-      risk.Pattern.remoteAccess,
-    );
-    expect(
-      risk.classify(12500, true, false, false, true),
-      risk.Pattern.fakeBuyer,
-    );
-    expect(
-      risk.classify(500, false, false, false, false),
-      risk.Pattern.routine,
-    );
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Compare both endings and prepare an attempted scam draft', (
+    t,
+  ) async {
+    await t.pumpWidget(Shield(engine));
+    for (final label in [
+      'Try the digital arrest demo',
+      'Use demo device signals',
+      'Simulate without Shield',
+      'Simulate approval',
+      'Replay with Shield',
+    ]) {
+      await tap(t, label);
+    }
+    expect(find.text('Digital arrest'), findsOneWidget);
+    expect(find.text('Complete demo payment'), findsNothing);
+    await tap(t, 'తెలుగు');
+    await tap(t, 'చెల్లింపు రద్దు చేయండి');
+    expect(find.text('Payment stopped'), findsOneWidget);
+    await tap(t, 'Prepare attempted scam report');
+    expect(find.text('Recovery draft'), findsOneWidget);
+  });
+  testWidgets('Failed debit and recovery', (t) async {
+    await t.pumpWidget(Shield(engine));
+    for (final label in [
+      'Failed debit',
+      'Review with Shield',
+      'Complete demo payment',
+      'Prepare debit dispute',
+    ]) {
+      await tap(t, label);
+    }
+    expect(find.text('Recovery draft'), findsOneWidget);
+  });
+  testWidgets('Scanner analyzes custom input', (t) async {
+    await t.pumpWidget(Shield(engine));
+    await tap(t, 'Scam scanner');
+    await t.enterText(find.byType(TextField), 'claim cashback reward');
+    await tap(t, 'Analyze message');
+    expect(find.text('Cashback'), findsOneWidget);
   });
 }

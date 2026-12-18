@@ -1,453 +1,839 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import 'risk.dart' as risk;
+import 'risk.dart';
+import 'advice.dart';
+import 'report.dart';
 
-const navy = Color(0xff082858),
-    blue = Color(0xff0065cb),
-    cyan = Color(0xff64e3ff),
-    muted = Color(0xff546881),
-    red = Color(0xffae3724),
-    green = Color(0xff007861);
-void main() => runApp(const Shield());
+const ink = Color(0xff082550),
+    blue = Color(0xff005cca),
+    ice = Color(0xffe0f4ff),
+    mint = Color(0xff007359),
+    red = Color(0xffad3037),
+    grey = Color(0xff536987);
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(Shield(await Engine.load()));
+}
 
 class Shield extends StatelessWidget {
-  const Shield({super.key});
+  const Shield(this.engine, {super.key});
+  final Engine engine;
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
+    title: 'Paytm Shield AI',
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: blue, primary: blue),
-      scaffoldBackgroundColor: const Color(0xfff2f6fb),
-      fontFamily: 'Roboto',
+      scaffoldBackgroundColor: const Color(0xfff1f6fc),
+      inputDecorationTheme: const InputDecorationTheme(
+        border: OutlineInputBorder(),
+      ),
     ),
-    home: const Checkout(),
+    home: Demo(engine),
   );
 }
 
-class Checkout extends StatefulWidget {
-  const Checkout({super.key});
+enum View {
+  home,
+  checkout,
+  before,
+  review,
+  receipt,
+  stopped,
+  draft,
+  scan,
+  metrics,
+}
+
+class Demo extends StatefulWidget {
+  const Demo(this.engine, {super.key});
+  final Engine engine;
   @override
-  State<Checkout> createState() => _CheckoutState();
+  State<Demo> createState() => _DemoState();
 }
 
-enum StepId { pay, warning, done, draft }
-
-class _CheckoutState extends State<Checkout> {
-  final amount = TextEditingController(text: '12500');
+class _DemoState extends State<Demo> {
+  final stack = [View.home];
+  View get view => stack.last;
   final speech = FlutterTts();
-  bool consent = false,
-      call = true,
-      share = false,
-      link = false,
-      fresh = true,
-      hindi = false,
-      failed = false;
-  StepId step = StepId.pay;
-  int get value => int.tryParse(amount.text) ?? 0;
+  int language = 0, voiceId = 0;
+  final input = TextEditingController();
+  String? scan;
+  String link = '', id = '', outcome = '', timestamp = '';
+  bool include = false, verified = false, baseline = false;
+  Payment p = scenarios.values.first();
+  Engine get engine => widget.engine;
+  Review get risk => engine.assess(p);
   String get money =>
-      '₹${value.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d\d)*\d{3}$)'), (m) => '${m[1]},')}';
-  String get name => fresh ? 'Aman Sharma' : 'Neha Rao';
-  String get vpa => fresh ? 'aman42@demo' : 'neha@demo';
-  risk.Pattern get pattern => risk.classify(
-    value,
-    fresh,
-    consent && call,
-    consent && share,
-    consent && link,
-  );
-  List<String> get signals => [
-    if (fresh) 'First payment to $name',
-    if (value > 2000) 'Amount above ₹2,000',
-    if (consent && call) 'Unknown caller on the line',
-    if (consent && share) 'Screen sharing active',
-    if (consent && link) 'Suspicious payment link',
-  ];
-  String get title => [
-    'Payment review',
-    'Possible impersonation',
-    'Remote access risk',
-    'Possible fake buyer',
-  ][pattern.index];
-  String get message => (hindi
-      ? [
-          '',
-          'कॉलर अधिकारी बनकर पैसे माँग सकता है। कॉल काटें और पहचान की जाँच करें।',
-          'स्क्रीन साझा करना बंद करें। कोई आपका पिन देख सकता है।',
-          'पैसे पाने के लिए पिन नहीं चाहिए। यह पैसे भेजने का अनुरोध है।',
-        ]
-      : [
-          '',
-          'Someone may be posing as an official to pressure you. Hang up and verify their identity independently.',
-          'Someone could see your PIN. Stop sharing your screen before you pay.',
-          'This request sends money. You do not need to enter a PIN to receive a payment.',
-        ])[pattern.index];
-  String get packet =>
-      '''DEMO • ${failed ? 'Failed debit' : 'Suspected fraud'}
-Reference: DEMO-48291
-Recipient: $name
-UPI ID: $vpa
-Amount: $money
-Status: ${failed ? 'Debited, recipient unpaid' : 'Transfer completed'}
-${failed ? 'Please trace this debit and check reversal status.' : 'Please investigate this transfer.\nReview: $title\nSignals: ${signals.join(', ')}'}
-Generated locally • No report filed''';
-  void go(StepId s) {
-    FocusManager.instance.primaryFocus?.unfocus();
-    if (step == StepId.warning) stopVoice();
-    setState(() => step = s);
+      '₹${p.amount.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d\d)*\d{3}$)'), (m) => '${m[1]},')}';
+  void toast(String s) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(s)));
+    }
   }
 
-  void toast(String msg) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(msg)));
-  Future<void> stopVoice() async {
+  Future<void> stop() async {
+    voiceId++;
     try {
       await speech.stop();
-    } on MissingPluginException {
-      return;
-    } on PlatformException {
+    } catch (_) {
       return;
     }
   }
 
-  Future<void> listen() async {
+  Future<void> listen(String s) async {
+    await stop();
+    if (!mounted) return;
+    final token = voiceId;
     try {
-      if (await speech.setLanguage(hindi ? 'hi-IN' : 'en-IN') != 1 ||
-          await speech.speak(message) != 1) {
-        if (mounted) toast('Voice unavailable on this device');
+      final ok = await speech.setLanguage(
+        ['en-IN', 'hi-IN', 'te-IN'][language],
+      );
+      if (!mounted || voiceId != token) return;
+      if (ok != 1 || await speech.speak(s) != 1) {
+        toast('Voice unavailable. Read the warning above.');
       }
     } catch (_) {
-      if (mounted) toast('Voice unavailable on this device');
+      toast('Voice unavailable. Read the warning above.');
     }
   }
+
+  @override
+  void dispose() {
+    stop();
+    input.dispose();
+    super.dispose();
+  }
+
+  void go(View? next) {
+    stop();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      verified = false;
+      if (next == View.home) {
+        stack.clear();
+        input.clear();
+        scan = null;
+        link = '';
+        p = scenarios.values.first();
+      }
+      if (next == null) {
+        if (stack.length > 1) stack.removeLast();
+      } else {
+        stack.add(next);
+      }
+    });
+  }
+
+  void choose(String s) {
+    p = scenarios[s]!();
+    go(View.checkout);
+  }
+
+  void finish(String status, {bool demo = false}) {
+    baseline = demo;
+    final now = DateTime.now();
+    timestamp = now.toIso8601String();
+    id = 'DEMO-${now.microsecondsSinceEpoch}';
+    outcome = status;
+    include = false;
+    stack.removeRange(1, stack.length);
+    go(status == 'Cancelled' ? View.stopped : View.receipt);
+  }
+
+  String get draft =>
+      '''PAYTM SHIELD AI    /    DEMO
+${outcome == 'Cancelled'
+          ? 'Attempted scam'
+          : outcome == 'Unsettled'
+          ? 'Debit dispute'
+          : 'Suspected fraud'}    •    No report filed
+
+$id
+Local time    $timestamp
+Recipient    ${p.name}  (${p.address})
+Amount    $money
+Status    $outcome
+
+01    Checkout
+${baseline ? 'Unprotected simulation. Retrospective assessment' : 'Shield review'} • ${risk.label} (${risk.score}/100)
+${risk.reasons.join('\n')}
+
+02    Action requested
+${outcome == 'Cancelled'
+          ? 'Review the attempted transfer. No funds moved.'
+          : outcome == 'Unsettled'
+          ? 'Recipient unpaid. Please trace the debit and check reversal status.'
+          : 'Please investigate the simulated transfer and advise on recovery.'}
+${include ? '\nUser-supplied text (unverified)\n${p.text}\nEnd of supplied text\n' : ''}
+Simulated details only. No transaction or complaint was submitted.''';
 
   Widget txt(
     String s, [
     double size = 15,
-    Color color = navy,
-    FontWeight weight = FontWeight.w500,
+    Color color = ink,
+    FontWeight w = FontWeight.w500,
   ]) => Text(
     s,
-    style: TextStyle(
-      fontSize: size,
-      height: 1.34,
-      color: color,
-      fontWeight: weight,
-    ),
+    style: TextStyle(fontSize: size, fontWeight: w, color: color, height: 1.35),
   );
-  Widget gap([double h = 16]) => SizedBox(height: h);
-  Widget card(List<Widget> children, [Color color = Colors.white]) => Container(
+  Widget title(String s) => txt(s, 24, ink, FontWeight.w800);
+  Widget gap([double n = 12]) => SizedBox(height: n);
+  Widget box(List<Widget> children, [Color color = Colors.white]) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.all(18),
+    padding: const EdgeInsets.all(19),
+    margin: const EdgeInsets.only(bottom: 13),
     decoration: BoxDecoration(
       color: color,
       borderRadius: BorderRadius.circular(22),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: children,
+    child: Material(
+      type: MaterialType.transparency,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
     ),
   );
-  Widget action(String label, VoidCallback? fn, [bool primary = true]) =>
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton(
-          onPressed: fn,
-          style: FilledButton.styleFrom(
-            backgroundColor: primary ? blue : Colors.white,
-            foregroundColor: primary ? Colors.white : blue,
-            minimumSize: const Size(0, 54),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+  Widget button(String s, VoidCallback? fn, [bool alt = false]) => Padding(
+    padding: const EdgeInsets.only(bottom: 9),
+    child: SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: fn,
+        style: FilledButton.styleFrom(
+          backgroundColor: alt ? Colors.white : blue,
+          foregroundColor: alt ? blue : Colors.white,
+          minimumSize: const Size(0, 54),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
-      );
-  Widget toggle(
-    IconData icon,
-    String label,
-    bool on,
-    ValueChanged<bool> change,
-  ) => Row(
-    children: [
-      Icon(icon, color: muted, size: 21),
-      const SizedBox(width: 12),
-      Expanded(child: txt(label)),
-      Switch(value: on, onChanged: (v) => setState(() => change(v))),
-    ],
-  );
-  List<Widget> pay() => [
-    card([
-      Row(
-        children: [
-          CircleAvatar(
-            backgroundColor: cyan,
-            child: txt(fresh ? 'AS' : 'NR', 16, navy, FontWeight.bold),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                txt(name, 18, Colors.white, FontWeight.bold),
-                txt(vpa, 14, cyan),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: () => setState(() => fresh = !fresh),
-            child: txt('Switch', 14, Colors.white),
-          ),
-        ],
+        child: Text(
+          s,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
       ),
-      gap(),
+    ),
+  );
+  Widget toggle(String s, bool value, ValueChanged<bool> fn) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: txt(s),
+    value: value,
+    onChanged: (v) => setState(() => fn(v)),
+  );
+  Widget row(IconData icon, String label, String sub, VoidCallback tap) =>
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(
+          backgroundColor: ice,
+          child: Icon(icon, color: blue),
+        ),
+        title: txt(label, 16, ink, FontWeight.bold),
+        subtitle: txt(sub, 13, grey),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: tap,
+      );
+  List<Widget> home() => [
+    box([
       txt(
-        fresh ? 'NEW RECIPIENT' : 'SAVED RECIPIENT',
-        11,
-        cyan,
+        'PAYMENT SIMULATOR    /    01',
+        12,
+        const Color(0xff77ddff),
         FontWeight.bold,
       ),
-      TextField(
-        controller: amount,
-        onChanged: (_) => setState(() {}),
-        keyboardType: TextInputType.number,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(7),
-        ],
-        cursorColor: cyan,
-        style: const TextStyle(
-          fontSize: 40,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
-        ),
-        decoration: const InputDecoration(
-          prefixText: '₹ ',
-          prefixStyle: TextStyle(color: cyan, fontSize: 36),
-          border: InputBorder.none,
-          hintText: '0',
-          hintStyle: TextStyle(color: Colors.white54),
-        ),
-      ),
-    ], navy),
-    gap(22),
-    txt('Shield settings', 19, navy, FontWeight.bold),
-    gap(10),
-    card([
-      toggle(
-        Icons.shield_outlined,
-        'Use device signals',
-        consent,
-        (v) => consent = v,
-      ),
-      txt(
-        'Allow simulated call, sharing and link checks on this device. Turn off anytime.',
-        13,
-        muted,
-      ),
-      if (consent) ...[
-        const Divider(height: 24),
-        toggle(
-          Icons.phone_in_talk_outlined,
-          'Unknown call',
-          call,
-          (v) => call = v,
-        ),
-        toggle(
-          Icons.screen_share_outlined,
-          'Screen sharing',
-          share,
-          (v) => share = v,
-        ),
-        toggle(Icons.link, 'Suspicious link', link, (v) => link = v),
-      ],
-    ]),
-    gap(),
-    toggle(
-      Icons.receipt_long_outlined,
-      'Simulate failed debit',
-      failed,
-      (v) => failed = v,
-    ),
-    gap(),
-    action(
-      'Review $money',
-      value == 0
-          ? null
-          : () => go(
-              pattern == risk.Pattern.routine ? StepId.done : StepId.warning,
-            ),
-    ),
-    gap(12),
-    Center(child: txt('Demo only • No PIN or real money', 13, muted)),
-  ];
-  List<Widget> warning() => [
-    card([
-      const Icon(Icons.gpp_maybe_rounded, size: 48, color: red),
-      gap(10),
-      txt(title, 24, red, FontWeight.bold),
-      gap(8),
-      txt('$money to $name', 17),
       gap(),
-      txt(message, 16),
-      gap(8),
+      txt('One payment.\nTwo endings.', 31, Colors.white, FontWeight.w800),
+      gap(),
+      txt('₹48,000   →   Cyber Officer', 18, Colors.white),
+      gap(5),
+      txt('Unknown caller  •  Screen sharing', 14, ice),
+      gap(20),
+      button(
+        'Try the digital arrest demo',
+        () => choose('Digital arrest'),
+        true,
+      ),
+    ], ink),
+    box([
+      row(
+        Icons.document_scanner_outlined,
+        'Scam scanner',
+        'Check a message or payment link',
+        () => go(View.scan),
+      ),
+      row(
+        Icons.insights,
+        'Model lab',
+        'Test results and live timing',
+        () => go(View.metrics),
+      ),
+    ]),
+    title('More scenarios'),
+    gap(),
+    box([
+      for (final s in scenarios.keys.skip(1))
+        row(
+          s == 'Custom payment'
+              ? Icons.tune
+              : Icons.account_balance_wallet_outlined,
+          s,
+          '${scenarios[s]!().name}  •  ₹${scenarios[s]!().amount}',
+          () => choose(s),
+        ),
+    ]),
+    txt('Team Paisa Vasul  /  Build for India AI', 13, grey),
+  ];
+  Widget field(
+    String name,
+    String value,
+    ValueChanged<String> fn, {
+    bool number = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: TextFormField(
+      initialValue: value,
+      decoration: InputDecoration(labelText: name),
+      maxLines: number ? 1 : 3,
+      minLines: 1,
+      inputFormatters: [
+        if (number) FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(
+          number
+              ? 7
+              : name == 'Recipient'
+              ? 50
+              : 1500,
+        ),
+      ],
+      keyboardType: number ? TextInputType.number : TextInputType.text,
+      onChanged: (v) => setState(() => fn(v)),
+    ),
+  );
+  List<Widget> checkout() {
+    final valid = p.amount > 0 && p.usual > 0 && p.name.isNotEmpty;
+    return [
+      box([
+        txt('PAYING    /    ${p.fresh ? 'NEW PAYEE' : 'SAVED PAYEE'}', 12, ice),
+        gap(5),
+        txt(p.name, 21, Colors.white),
+        txt(money, 36, Colors.white, FontWeight.w800),
+      ], ink),
+      button('Review with Shield', valid ? () => go(View.review) : null),
+      button(
+        'Simulate without Shield',
+        valid ? () => go(View.before) : null,
+        true,
+      ),
+      box([
+        txt('Simulated signals', 18, ink, FontWeight.bold),
+        toggle('Use demo device signals', p.consent, (v) => p.consent = v),
+        if (p.consent) ...[
+          toggle('Unknown call', p.call, (v) => p.call = v),
+          toggle('Screen sharing', p.share, (v) => p.share = v),
+          toggle('Suspicious link', p.link, (v) => p.link = v),
+        ] else
+          txt(
+            'Off by default. Enable to include the scenario’s call, sharing and link flags. No device monitoring.',
+            14,
+            grey,
+          ),
+      ]),
+      box([
+        title('Edit payment'),
+        gap(18),
+        field('Recipient', p.name, (v) => p.name = v.trim()),
+        field(
+          'Amount in rupees',
+          p.amount.toString(),
+          (v) => p.amount = int.tryParse(v) ?? 0,
+          number: true,
+        ),
+        field(
+          'Usual amount',
+          p.usual.toString(),
+          (v) => p.usual = int.tryParse(v) ?? 0,
+          number: true,
+        ),
+        field('Message for local analysis', p.text, (v) => p.text = v),
+        toggle('New recipient', p.fresh, (v) => p.fresh = v),
+        toggle('Rapid payments', p.rapid, (v) => p.rapid = v),
+        toggle('New device', p.device, (v) => p.device = v),
+        toggle('Simulate failed debit', p.failed, (v) => p.failed = v),
+      ]),
+      if (!valid) txt('Enter a name and positive amounts.', 15, red),
+      button('Review changes', valid ? () => go(View.review) : null),
+    ];
+  }
+
+  Widget voice(String tag, [bool sharing = false]) {
+    final body = warning(tag, language, sharing);
+    return box([
+      txt(body, 17),
+      gap(),
       Wrap(
+        spacing: 6,
         children: [
-          TextButton.icon(
-            onPressed: listen,
-            icon: const Icon(Icons.volume_up_outlined),
-            label: const Text('Listen'),
-          ),
-          TextButton(
-            onPressed: () {
-              stopVoice();
-              setState(() => hindi = !hindi);
-            },
-            child: Text(hindi ? 'English' : 'Hindi'),
-          ),
+          for (int i = 0; i < 3; i++)
+            ChoiceChip(
+              label: Text(['English', 'हिन्दी', 'తెలుగు'][i]),
+              selected: i == language,
+              onSelected: (_) {
+                stop();
+                setState(() => language = i);
+              },
+            ),
         ],
       ),
-    ], const Color(0xffffeee6)),
-    gap(),
-    card([
-      txt('Why Shield paused', 17, navy, FontWeight.bold),
-      for (final s in signals) ...[
-        gap(12),
+      TextButton.icon(
+        onPressed: () => listen(body),
+        icon: const Icon(Icons.volume_up),
+        label: Text(['Listen', 'सुनें', 'వినండి'][language]),
+      ),
+    ]);
+  }
+
+  List<Widget> review() {
+    final r = risk;
+    final color = r.score >= 70
+        ? red
+        : r.score >= 40
+        ? const Color(0xff965100)
+        : mint;
+    return [
+      box([
         Row(
           children: [
-            const Icon(Icons.info_outline, color: red, size: 18),
-            const SizedBox(width: 10),
-            Expanded(child: txt(s)),
+            SizedBox.square(
+              dimension: 78,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox.expand(
+                    child: CircularProgressIndicator(
+                      value: r.score / 100,
+                      strokeWidth: 7,
+                      color: color,
+                      backgroundColor: ice,
+                    ),
+                  ),
+                  txt('${r.score}', 26, color, FontWeight.w800),
+                ],
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  txt(
+                    '${r.level.toUpperCase()}   /   100',
+                    13,
+                    color,
+                    FontWeight.bold,
+                  ),
+                  title(r.label),
+                ],
+              ),
+            ),
           ],
         ),
-      ],
-    ]),
-    gap(22),
-    action('Cancel payment', () {
-      go(StepId.pay);
-      toast('Payment cancelled • No money sent');
-    }),
-    gap(10),
-    action('Continue demo anyway', () => go(StepId.done), false),
-  ];
-  List<Widget> done() => [
-    card([
-      Icon(
-        failed ? Icons.error_outline : Icons.check_circle,
-        size: 56,
-        color: failed ? red : green,
+        gap(20),
+        txt('$money  →  ${p.name}', 18),
+        gap(6),
+        txt('Model + safety rules • Demo score, not a probability', 13, grey),
+      ]),
+      if (r.score >= 40) voice(r.label, r.hold),
+      button(
+        [
+          'Cancel payment',
+          'भुगतान रद्द करें',
+          'చెల్లింపు రద్దు చేయండి',
+        ][language],
+        () => finish('Cancelled'),
+        r.score < 40,
       ),
-      gap(),
-      txt(
-        failed ? 'Debit failed to settle' : 'Demo payment sent',
-        23,
-        navy,
-        FontWeight.bold,
-      ),
-      gap(8),
-      txt(money, 36, navy, FontWeight.bold),
-      txt('$name • $vpa'),
-      gap(),
-      txt('DEMO-48291', 13, muted),
-      if (failed) ...[
-        gap(),
-        txt(
-          'Your demo balance was debited but the recipient was not credited.',
-          15,
-          red,
+      box([
+        txt('Review details', 18, ink, FontWeight.bold),
+        for (final reason in r.reasons) ...[gap(8), txt('•  $reason')],
+        if (r.reasons.isEmpty)
+          txt('No additional flags. Verify the recipient before paying.'),
+      ]),
+      if (r.hold)
+        button(
+          'Stop simulated sharing & recheck',
+          () => setState(() {
+            p.share = false;
+            verified = false;
+          }),
+          true,
+        )
+      else ...[
+        if (r.score >= 40)
+          CheckboxListTile(
+            value: verified,
+            title: const Text('I verified this demo recipient independently'),
+            onChanged: (v) => setState(() => verified = v ?? false),
+          ),
+        button(
+          'Complete demo payment',
+          r.score < 40 || verified
+              ? () => finish(p.failed ? 'Unsettled' : 'Sent')
+              : null,
+          r.score >= 40,
         ),
       ],
-    ]),
+      button('Edit payment', () => go(null), true),
+    ];
+  }
+
+  Future<void> pick(String kind) async {
+    try {
+      final s = await const MethodChannel('shield/image')
+          .invokeMethod<String>(kind);
+      if (!mounted || s == null || view != View.scan) return;
+      if (s.trim().isEmpty || s.length > 3000) {
+        toast('Select one clear code or a shorter message.');
+        return;
+      }
+      input.text = s;
+      analyzeText();
+    } catch (_) {
+      toast('Image unavailable. Paste text instead.');
+    }
+  }
+
+  void analyzeText() {
+    stop();
+    final raw = input.text.trim();
+    setState(() {
+      scan = raw.isEmpty ? null : engine.classify(raw);
+      final url = RegExp(
+        r'(?:https?|upi)://\S+',
+        caseSensitive: false,
+      ).firstMatch(raw);
+      link = url == null ? '' : inspectLink(url[0]!);
+    });
+  }
+
+  List<Widget> scanner() => [
+    title('Scam scanner'),
     gap(),
-    card([
-      txt(
-        failed ? 'Track the debit' : 'Suspect fraud?',
-        19,
-        navy,
-        FontWeight.bold,
-      ),
-      gap(8),
-      txt(
-        'Prepare a summary for review. Nothing will be submitted automatically.',
-        15,
-        muted,
-      ),
+    box([
+      txt('English text model • Local analysis', 14, grey),
       gap(),
-      action(
-        failed ? 'Prepare debit dispute' : 'Prepare fraud report',
-        () => go(StepId.draft),
+      TextField(
+        controller: input,
+        minLines: 4,
+        maxLines: 7,
+        maxLength: 3000,
+        decoration: const InputDecoration(
+          hintText:
+              'Paste a message, URL or UPI request. Avoid sensitive details.',
+        ),
+        onChanged: (_) {
+          stop();
+          setState(() => scan = null);
+        },
+      ),
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+        Wrap(
+          children: [
+            TextButton.icon(
+              onPressed: () => pick('text'),
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Screenshot'),
+            ),
+            TextButton.icon(
+              onPressed: () => pick('qr'),
+              icon: const Icon(Icons.qr_code),
+              label: const Text('QR image'),
+            ),
+          ],
+        ),
+      button('Analyze message', analyzeText),
+      TextButton(
+        onPressed: () {
+          input.text = scenarios.values.first().text;
+          analyzeText();
+        },
+        child: const Text('Try a sample message'),
       ),
     ]),
-    gap(),
-    action('New payment', reset, false),
+    if (scan != null) ...[
+      if (link.isNotEmpty) box([txt(link, 16, ink, FontWeight.bold)], ice),
+      box([
+        txt('MESSAGE PATTERN', 12, grey),
+        title(scan == 'Unknown' ? 'Inconclusive' : scan!),
+        gap(5),
+        txt(
+          'This small model can miss scams. It cannot confirm a sender’s identity.',
+          14,
+          grey,
+        ),
+      ]),
+      voice(scan!),
+      button('Review in custom checkout', () {
+        p = Payment('Unverified recipient', 12500, input.text);
+        go(View.checkout);
+      }),
+    ],
   ];
-  void reset() {
-    amount.text = '12500';
-    fresh = true;
-    failed = false;
-    call = true;
-    share = link = false;
-    go(StepId.pay);
+  List<Widget> metrics() {
+    final data = engine.data;
+    final m = data['metrics'], n = data['nlp'];
+    final List matrix = m['matrix'];
+    final timer = Stopwatch()..start();
+    for (int i = 0; i < 100; i++) {
+      engine.assess(p);
+    }
+    timer.stop();
+    String pct(num v) => '${(v * 100).toStringAsFixed(2)}%';
+    return [
+      title('Model lab'),
+      gap(),
+      box([
+        txt('RANDOM FOREST    /    32 TREES', 12, ice),
+        gap(),
+        txt(
+          '${data['train']} training payments\n${data['test']} held out',
+          22,
+          Colors.white,
+          FontWeight.bold,
+        ),
+        gap(),
+        txt(
+          'Synthetic transactions only. Forest at 0.50 before safety rules. Pilot outcomes are unknown.',
+          14,
+          ice,
+        ),
+      ], ink),
+      box([
+        for (final k in ['precision', 'recall', 'f1', 'fpr']) ...[
+          Row(
+            children: [
+              Expanded(
+                child: txt(k == 'fpr' ? 'False positives' : k.toUpperCase()),
+              ),
+              txt(pct(m[k]), 19, blue, FontWeight.bold),
+            ],
+          ),
+          gap(9),
+        ],
+        const Divider(),
+        txt('Actual  /  Predicted', 14, grey),
+        Table(
+          children: [
+            for (final line in [
+              ['', 'Routine', 'Fraud'],
+              ['Routine', matrix[0], matrix[1]],
+              ['Fraud', matrix[2], matrix[3]],
+            ])
+              TableRow(
+                children: [
+                  for (final v in line)
+                    Padding(padding: const EdgeInsets.all(5), child: txt('$v')),
+                ],
+              ),
+          ],
+        ),
+      ]),
+      box([
+        title('Feature importance'),
+        for (int i = 0; i < data['names'].length; i++) ...[
+          gap(),
+          txt('${data['names'][i]}  •  ${pct(data['importance'][i])}'),
+          gap(4),
+          LinearProgressIndicator(value: data['importance'][i]),
+        ],
+      ]),
+      box([
+        title('Message classifier'),
+        gap(),
+        txt(
+          'TF-IDF + logistic regression • 48 written examples. ${n['hits']}/${n['size']} held-out labels matched before abstention. This is a small smoke test.',
+        ),
+        gap(),
+        txt(
+          '${(timer.elapsedMicroseconds / 100000).toStringAsFixed(3)} ms / review',
+          20,
+          blue,
+        ),
+        txt(
+          'Mean of 100 local reviews, including text and policy. Excludes rendering.',
+          14,
+          grey,
+        ),
+      ]),
+    ];
   }
 
-  List<Widget> draft() => [
-    txt('Dispute draft', 26, navy, FontWeight.bold),
-    gap(),
-    card([txt(packet, 16)]),
-    gap(),
-    txt(
-      failed ? 'Review the details with your bank or payment provider.' : 'For a real incident, replace demo details with the actual transaction record before contacting your bank.',
-      15,
-      muted,
-    ),
-    gap(),
-    action('Copy draft', () async {
-      await Clipboard.setData(ClipboardData(text: packet));
-      if (mounted) toast('Draft copied');
-    }),
-    gap(),
-    action('New payment', reset, false),
-  ];
-  @override
-  void dispose() {
-    amount.dispose();
-    stopVoice();
-    super.dispose();
+  Future<void> share(bool pdf) async {
+    try {
+      if (pdf) {
+        await exportDraft(draft, id);
+      } else {
+        await Clipboard.setData(ClipboardData(text: draft));
+        toast('Draft copied');
+      }
+    } catch (_) {
+      toast('Export unavailable. Select the draft text to copy.');
+    }
   }
 
+  List<Widget> page() => switch (view) {
+    View.home => home(),
+    View.checkout => checkout(),
+    View.review => review(),
+    View.scan => scanner(),
+    View.metrics => metrics(),
+    View.before => [
+      title('Without Shield'),
+      gap(),
+      box([
+        txt('${p.name}  •  ${p.address}'),
+        txt(money, 36, ink, FontWeight.bold),
+        gap(),
+        txt(
+          'In this simulation the payer approves the request without a warning. No PIN is collected.',
+        ),
+      ]),
+      button(
+        'Simulate approval',
+        () => finish(p.failed ? 'Unsettled' : 'Sent', demo: true),
+      ),
+    ],
+    View.receipt || View.stopped => [
+      box([
+        Icon(
+          outcome == 'Cancelled' ? Icons.verified_user : Icons.receipt_long,
+          size: 44,
+          color: ice,
+        ),
+        gap(),
+        txt(
+          outcome == 'Cancelled'
+              ? 'Payment stopped'
+              : outcome == 'Unsettled'
+              ? 'Debited • Recipient unpaid'
+              : 'Demo payment sent',
+          22,
+          Colors.white,
+          FontWeight.bold,
+        ),
+        txt(money, 36, Colors.white, FontWeight.w800),
+        txt(p.name, 17, ice),
+        gap(),
+        txt(id, 13, ice),
+      ], ink),
+      if (baseline)
+        button('Replay with Shield', () {
+          stack.removeLast();
+          stack.add(View.checkout);
+          go(View.review);
+        }),
+      button(
+        outcome == 'Unsettled'
+            ? 'Prepare debit dispute'
+            : outcome == 'Cancelled'
+            ? 'Prepare attempted scam report'
+            : 'Prepare fraud report',
+        () => go(View.draft),
+        baseline,
+      ),
+      button('New payment', () => go(View.home), true),
+    ],
+    View.draft => [
+      title('Recovery draft'),
+      gap(),
+      box([
+        SelectableText(draft),
+        if (p.text.isNotEmpty)
+          toggle('Include message in export', include, (v) => include = v),
+      ]),
+      button('Share or save PDF', () => share(true)),
+      button('Copy draft', () => share(false), true),
+      box([
+        txt('Reporting options', 18, ink, FontWeight.bold),
+        gap(),
+        txt(
+          'For a real incident use verified transaction details when contacting your bank, your payment app or India’s 1930 helpline. This demo has no NPCI or government connection.',
+        ),
+      ]),
+      button('New payment', () => go(View.home), true),
+    ],
+  };
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: step == StepId.pay,
+    canPop: view == View.home,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) go(step == StepId.draft ? StepId.done : StepId.pay);
+      if (!didPop) go(null);
     },
     child: Scaffold(
       body: SafeArea(
-        child: ListView(
-          key: ValueKey(step),
-          padding: const EdgeInsets.all(20),
-          children: [
-            Row(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
               children: [
-                const Icon(Icons.verified_user_rounded, color: blue, size: 29),
-                const SizedBox(width: 8),
-                Expanded(child: txt('Paytm Shield', 21, navy, FontWeight.w800)),
-                txt('UPI DEMO', 12, blue, FontWeight.bold),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Row(
+                    children: [
+                      if (view != View.home)
+                        IconButton(
+                          onPressed: () => go(null),
+                          icon: const Icon(Icons.arrow_back),
+                          tooltip: 'Back',
+                        )
+                      else
+                        const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(
+                            Icons.verified_user_rounded,
+                            color: blue,
+                            size: 28,
+                          ),
+                        ),
+                      Expanded(
+                        child: txt('Paytm Shield AI', 20, ink, FontWeight.w900),
+                      ),
+                      if (view != View.home)
+                        IconButton(
+                          onPressed: () => go(View.home),
+                          icon: const Icon(Icons.home_outlined),
+                          tooltip: 'Home',
+                        )
+                      else
+                        txt('UPI DEMO', 12, blue, FontWeight.bold),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    key: ValueKey(view),
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
+                    children: [
+                      ...page(),
+                      gap(),
+                      Center(
+                        child: txt(
+                          'Simulation only  •  No PIN or real money',
+                          13,
+                          grey,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
-            gap(24),
-            ...switch (step) {
-              StepId.pay => pay(),
-              StepId.warning => warning(),
-              StepId.done => done(),
-              StepId.draft => draft(),
-            },
-          ],
+          ),
         ),
       ),
     ),

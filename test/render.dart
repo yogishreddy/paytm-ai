@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:paytm_shield/main.dart' as app;
+import 'package:paytm_shield/risk.dart';
 
 Future<void> main() async {
   Timer.periodic(const Duration(milliseconds: 10), (_) {
@@ -43,9 +44,9 @@ Future<void> main() async {
         height: 844,
         child: RepaintBoundary(
           key: key,
-          child: const MediaQuery(
-            data: MediaQueryData(size: Size(390, 844)),
-            child: app.Shield(),
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(390, 844)),
+            child: app.Shield(await Engine.load()),
           ),
         ),
       ),
@@ -85,21 +86,15 @@ Future<void> main() async {
     await wait();
   }
 
+  await press('Try');
   await shot('checkout');
   await press('allow');
   await shot('signals');
   await press('Review');
   await shot('warning');
-  await press('Continue');
-  await shot('receipt');
+  await press('Cancel');
+  await shot('stopped');
   await press('Prepare');
   await shot('draft');
-  await press('New');
-  await press('allow');
-  await press('failed');
-  await press('Review');
-  await shot('failed');
-  await press('Prepare debit');
-  await shot('debit');
   exit(0);
 }
