@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 // Render through Flutter's font fallback so local scripts survive export.
-Future<void> exportDraft(String draft, String id) async {
+Future<Uint8List> buildReport(String draft) async {
   final doc = pw.Document();
   final painter = TextPainter(
     text: TextSpan(
@@ -13,6 +14,7 @@ Future<void> exportDraft(String draft, String id) async {
       style: const TextStyle(
         color: Color(0xff102951),
         fontSize: 21,
+        fontFamilyFallback: ['Hindi', 'Telugu'],
         height: 1.55,
       ),
     ),
@@ -44,5 +46,9 @@ Future<void> exportDraft(String draft, String id) async {
     top = bottom;
   }
   painter.dispose();
-  await Printing.sharePdf(bytes: await doc.save(), filename: '$id.pdf');
+  return doc.save();
+}
+
+Future<void> exportDraft(String draft, String id) async {
+  await Printing.sharePdf(bytes: await buildReport(draft), filename: '$id.pdf');
 }

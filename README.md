@@ -1,50 +1,50 @@
 # Paytm Shield AI
 
-A Flutter mobile prototype for Android and iOS by concept team **Paisa Vasul**. Try a simulated UPI checkout, see why a payment was paused before PIN entry, and prepare a dispute summary.
+**Build for India AI Hackathon · Team Paisa Vasul**
+Yogish Reddy Dwarampudi, Bobby Nandigam and Yaswanth Gudluru
 
-[Read the original one-page proposal](docs/Paytm_Shield_AI_One_Page.pdf)
+An interactive Flutter simulator of a payment intervention before PIN entry. Compare two endings to a ₹48,000 digital arrest scam, test an unfamiliar message and prepare a local incident summary. [Original proposal](docs/Paytm_Shield_AI_One_Page.pdf)
 
-**Team Paisa Vasul** — Yogish Reddy Dwarampudi, Bobby Nandigam, and Yaswanth Gudluru
-
-## Walk through a suspected scam
-
-| 1 · Configure checkout | 2 · Review the warning | 3 · Prepare a report |
+| Choose a scenario | Pause before approval | Review the evidence |
 |---|---|---|
-| <img src="docs/screens/signals.png" width="260" alt="New recipient with unknown call enabled"> | <img src="docs/screens/warning.png" width="260" alt="Impersonation warning and reasons"> | <img src="docs/screens/draft.png" width="260" alt="Draft fraud report"> |
+| ![Home](docs/screens/home.png) | ![Warning](docs/screens/warning.png) | ![Model lab](docs/screens/metrics.png) |
 
-1. On the [initial screen](docs/screens/checkout.png), leave ₹12,500 and Aman Sharma selected. Enable **Use device signals**. The simulated unknown call is on by default. Tap **Review ₹12,500**.
-2. Read the reasons, switch the advice to **Hindi**, or tap **Listen** for device speech. **Cancel payment** returns to checkout.
-3. To explore recovery, choose **Continue demo anyway** → [demo receipt](docs/screens/receipt.png) → **Prepare fraud report**. **Copy draft** puts the text on the system clipboard. Nothing is filed.
+## Three-minute walkthrough
 
-## Try other cases
+1. Tap **Try the digital arrest demo**. Enable **Use demo device signals** to include the simulated call and screen sharing. The preset message is analyzed even with those flags off.
+2. Tap **Simulate without Shield** → **Simulate approval**. On the receipt, tap **Replay with Shield** to run the same payment through the models.
+3. Choose Hindi or Telugu, tap Listen, then cancel. Prepare an attempted scam report. Review the message before opting to include it in the PDF. For a different ending, stop simulated sharing, review the updated assessment and confirm verification before continuing.
+4. From Home try **Routine purchase** and **Failed debit**. The latter generates a debit dispute after checkout. Use **Custom payment** for unseen combinations.
+5. Open **Scam scanner**. Try “Your parcel is blocked. Pay customs now” or paste `upi://pay?pa=shop%40demo&pn=Tea%20Shop&am=120&cu=INR`. Android also accepts a single QR image or Latin-text screenshot through the system picker. The app never opens the destination. Only whole-rupee amounts are imported. Check the editable simulated recipient and amount.
+6. Open **Model lab** for the synthetic confusion matrix and a local timing measurement. Allow for device-dependent latency.
 
-| Scenario | Steps from checkout |
-|---|---|
-| Routine | Disable device signals, tap **Switch** for the saved recipient, enter 500 and review. |
-| Remote access | Use the original recipient and amount. Enable device signals, turn off unknown call and enable only screen sharing. |
-| Fake buyer | Repeat with only suspicious link enabled. |
-| Failed debit | Disable device signals, enable **Simulate failed debit**, review and tap **Prepare debit dispute**. |
+## Run and check
 
-| Debit without credit | Reversal request |
-|---|---|
-| <img src="docs/screens/failed.png" width="260" alt="Failed debit receipt"> | <img src="docs/screens/debit.png" width="260" alt="Draft debit dispute"> |
-
-## Run locally
-
-Use Flutter (developed with 3.47.1), an Android SDK or Xcode on macOS, and a connected phone or running emulator. From this directory run
+Flutter 3.47.1, Dart 3.13.1. For Android use JDK 17 and the Android SDK. For iOS use Xcode on macOS. Android image recognition uses bundled ML Kit models. Text entry works on all targets.
 
 ```sh
 flutter pub get
-flutter devices
+flutter analyze
+flutter test
 flutter run
+flutter build apk --debug
+flutter build web --no-web-resources-cdn
 ```
 
-Choose the mobile target when prompted. Install English and Hindi speech voices on the device for audio. For checks run `flutter analyze` and `flutter test`.
+The GitHub Actions **Shield demo** workflow produces a debug APK under **Artifacts → shield-android** on success. For web, serve build/web from an HTTP server. Test Hindi and Telugu voices on the presenting device and install offline voices as needed. Run `flutter test test/render.dart` to refresh the 390 × 844 screenshots.
 
-## How it works
+## How the score works
 
-[Checkout and dispute logic](lib/main.dart) passes five yes/no features to a [Bernoulli naive Bayes classifier](lib/risk.dart). It compares four equally weighted scenarios using illustrative likelihoods. The amount threshold is strictly above ₹2,000. The app always considers amount and recipient history. Switching off consent excludes all three simulated device flags by passing false. Active screen sharing takes priority over competing warnings because the PIN could be visible. A routine result advances directly to a simulated receipt. Other results pause checkout and show the active signals. The draft uses the same payment state and a fixed demo reference.
+- [Training script](ml/train.py) generates 30,000 synthetic training and 6,000 held-out payments with a fixed random seed and a 22% simulated fraud prior. The same generator produces both splits. Binary observations overlap between classes. Unavailable device signals use a separate value of −1.
+- [Local inference](lib/risk.dart) traverses a 32-tree random forest using log amount, amount relative to usual, new payee, unknown call, sharing, flagged link, rapid payments and new device. The app also evaluates TF-IDF unigrams and bigrams with a separate English logistic regression classifier. It abstains below 0.40 or with no matching terms.
+- The displayed score takes the maximum of the rounded forest score and safety floors. Sharing sets a minimum of 95 and holds the payment. Suspicious text sets 75. A flagged link or unknown call during a new transfer of ₹2,000 or more sets 70. A first payment of ₹2,000 or more at eight times the usual amount sets 45. An unverified link sets 40. Scores from 40 require confirmation. These thresholds are demo choices. The score is neither calibrated nor a guarantee of safety.
+- Forest-only results at 0.50 on the synthetic holdout were 89.48% precision, 80.78% recall, 84.91% F1 and 2.64% false positives. The English classifier matched 16 of 16 hand-written holdout examples before abstention after training on 48 examples. Both tasks are illustrative. Neither evaluates real incidents, total policy friction, fraud-loss reduction or the proposed 45-day pilot.
+- Rebuild the checked-in [model artifact](assets/model.json) in a clean Python 3.14 environment with `python -m pip install -r ml/requirements.txt` then `python ml/train.py`. Flutter tests check exported predictions against Python examples.
 
-The prototype reads no calls, screen content or clipboard. It keeps payment state in memory. Speech uses the configured OS engine. All names, payment addresses and outcomes are examples. There is no PIN input, money movement, trained fraud model, live Paytm integration or submission to NPCI or I4C. The paper’s pilot targets remain untested.
+## Boundaries
 
-The screenshots are actual Flutter widget renders at 390 × 844 logical pixels from the headless Flutter engine. They omit OS chrome. The capture helper in `test/render.sh` targets the development Mac with Flutter at `~/flutter`. Hardware audio and clipboard behavior require separate device checks.
+This independently built demo collects no PIN, moves no money and files no complaints. Names, addresses, device flags, history and outcomes are simulated. No background clipboard, call or screen monitoring. QR decoding cannot verify identity. English, Hindi and Telugu are available for warning advice and key actions. Other controls are primarily English. Speech uses the configured system engine, which may require connectivity. No model server or API key is required. Images are processed on Android. User-initiated copies and exports can leave the app. Use fictional examples only.
+
+For the reporting reference see the [Government of India description of 1930 and the cybercrime portal](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2287674&lang=1&reg=1). Bank, Paytm, NPCI, DoT and I4C integrations require separate access and validation. No official affiliation is implied.
+
+Bundled Noto Sans Devanagari and Telugu fonts are distributed under their respective [Devanagari](assets/Devanagari-OFL.txt) and [Telugu](assets/Telugu-OFL.txt) licenses.

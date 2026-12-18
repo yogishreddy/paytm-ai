@@ -61,6 +61,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/model.json
+    - assets/Devanagari-OFL.txt
+    - assets/Telugu-OFL.txt
+  fonts:
+    - family: Hindi
+      fonts:
+        - asset: assets/Devanagari.ttf
+    - family: Telugu
+      fonts:
+        - asset: assets/Telugu.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

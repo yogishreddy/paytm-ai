@@ -1,3 +1,4 @@
+import 'package:paytm_shield/report.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paytm_shield/risk.dart';
 import 'package:paytm_shield/main.dart';
@@ -47,6 +48,20 @@ void main() {
   test('UPI parser reports destination and rejects ambiguous addresses', () {
     expect(inspectLink('upi://pay?pa=a%40demo&am=300'), contains('a@demo'));
     expect(inspectLink('upi://pay?pa=a@demo&pa=b@demo'), contains('Ambiguous'));
+  });
+  test('Message handoff never invents a payment amount', () {
+    expect(fromMessage('hello').amount, 0);
+    expect(fromMessage('upi://pay?pa=shop@demo&am=12.50').amount, 0);
+    expect(fromMessage('upi://pay?pa=shop@demo&am=120.00').amount, 120);
+    expect(
+      engine.assess(fromMessage('upi://pay?pa=shop@demo&am=120')).score,
+      greaterThanOrEqualTo(40),
+    );
+  });
+  test('Generate multipage PDF locally', () async {
+    final bytes = await buildReport('DEMO REPORT\n' * 42);
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    expect(bytes.length, greaterThan(1000));
   });
   Future<void> tap(WidgetTester t, String label) async {
     t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);

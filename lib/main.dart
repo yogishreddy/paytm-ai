@@ -26,6 +26,8 @@ class Shield extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'Paytm Shield AI',
     theme: ThemeData(
+      fontFamily: 'Roboto',
+      fontFamilyFallback: const ['Hindi', 'Telugu'],
       colorScheme: ColorScheme.fromSeed(seedColor: blue, primary: blue),
       scaffoldBackgroundColor: const Color(0xfff1f6fc),
       inputDecorationTheme: const InputDecorationTheme(
@@ -250,7 +252,7 @@ Simulated details only. No transaction or complaint was submitted.''';
       gap(),
       txt('One payment.\nTwo endings.', 31, Colors.white, FontWeight.w800),
       gap(),
-      txt('₹48,000   →   Cyber Officer', 18, Colors.white),
+      txt('₹48,000 to Cyber Officer', 18, Colors.white),
       gap(5),
       txt('Unknown caller  •  Screen sharing', 14, ice),
       gap(20),
@@ -308,7 +310,7 @@ Simulated details only. No transaction or complaint was submitted.''';
               ? 7
               : name == 'Recipient'
               ? 50
-              : 1500,
+              : 3000,
         ),
       ],
       keyboardType: number ? TextInputType.number : TextInputType.text,
@@ -332,6 +334,14 @@ Simulated details only. No transaction or complaint was submitted.''';
       ),
       box([
         txt('Simulated signals', 18, ink, FontWeight.bold),
+        if (p.text.isNotEmpty) ...[
+          gap(6),
+          txt(
+            p.text.length > 150 ? "${p.text.substring(0, 150)}…" : p.text,
+            14,
+            grey,
+          ),
+        ],
         toggle('Use demo device signals', p.consent, (v) => p.consent = v),
         if (p.consent) ...[
           toggle('Unknown call', p.call, (v) => p.call = v),
@@ -381,7 +391,10 @@ Simulated details only. No transaction or complaint was submitted.''';
         children: [
           for (int i = 0; i < 3; i++)
             ChoiceChip(
-              label: Text(['English', 'हिन्दी', 'తెలుగు'][i]),
+              label: Text(
+                ['English', 'हिन्दी', 'తెలుగు'][i],
+                style: TextStyle(fontFamily: ['Roboto', 'Hindi', 'Telugu'][i]),
+              ),
               selected: i == language,
               onSelected: (_) {
                 stop();
@@ -444,7 +457,7 @@ Simulated details only. No transaction or complaint was submitted.''';
           ],
         ),
         gap(20),
-        txt('$money  →  ${p.name}', 18),
+        txt('$money to ${p.name}', 18),
         gap(6),
         txt('Model + safety rules • Demo score, not a probability', 13, grey),
       ]),
@@ -513,10 +526,7 @@ Simulated details only. No transaction or complaint was submitted.''';
     final raw = input.text.trim();
     setState(() {
       scan = raw.isEmpty ? null : engine.classify(raw);
-      final url = RegExp(
-        r'(?:https?|upi)://\S+',
-        caseSensitive: false,
-      ).firstMatch(raw);
+      final url = linkPattern.firstMatch(raw);
       link = url == null ? '' : inspectLink(url[0]!);
     });
   }
@@ -570,6 +580,15 @@ Simulated details only. No transaction or complaint was submitted.''';
       box([
         txt('MESSAGE PATTERN', 12, grey),
         title(scan == 'Unknown' ? 'Inconclusive' : scan!),
+        for (final cue in {
+          r'arrest|police|cbi|warrant': 'Authority or arrest language',
+          r'immediately|urgent|expires|now': 'Time pressure',
+          r'transfer|pay|deposit': 'Payment request',
+          r'pin|otp|password': 'Credential reference',
+          r'anydesk|screen|teamviewer': 'Remote access language',
+        }.entries)
+          if (RegExp(cue.key, caseSensitive: false).hasMatch(input.text))
+            txt('•  ${cue.value}', 14, grey),
         gap(5),
         txt(
           'This small model can miss scams. It cannot confirm a sender’s identity.',
@@ -579,7 +598,7 @@ Simulated details only. No transaction or complaint was submitted.''';
       ]),
       voice(scan!),
       button('Review in custom checkout', () {
-        p = Payment('Unverified recipient', 12500, input.text);
+        p = fromMessage(input.text);
         go(View.checkout);
       }),
     ],

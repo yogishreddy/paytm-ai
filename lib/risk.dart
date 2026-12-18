@@ -152,11 +152,13 @@ class Engine {
     final flagged = p.consent && p.link;
     final ratio = p.amount / p.usual;
     final large = p.fresh && p.amount >= 2000;
+    final request = linkPattern.hasMatch(p.text);
     final model = (100 * predict(p.inputs)).round();
     final score = [
       model,
       if (sharing) 95,
       if (flagged) 70,
+      if (request) 40,
       if (suspect) 75,
       if (large && ratio >= 8) 45,
       if (large && p.consent && p.call) 70,
@@ -176,6 +178,7 @@ class Engine {
         if (sharing) 'Screen sharing active',
         if (p.consent && p.call) 'Unknown caller on the line',
         if (flagged) 'Flagged payment link',
+        if (request) 'Unverified link in message',
         if (suspect) 'Message resembles ${tag.toLowerCase()} examples',
         if (p.fresh) 'First payment to ${p.name}',
         if (ratio >= 2) '${ratio.toStringAsFixed(1)}× your usual amount',
@@ -188,7 +191,45 @@ class Engine {
   }
 }
 
+final linkPattern = RegExp(r'(?:https?|upi)://\S+', caseSensitive: false);
+
+Payment fromMessage(String text) {
+  final url = linkPattern.firstMatch(text)?[0];
+  if (url != null) {
+    final uri = Uri.tryParse(url);
+    if (uri?.scheme == 'upi' && uri?.host == 'pay') {
+      try {
+        final q = uri!.queryParametersAll;
+        if (q.values.every((values) => values.length == 1) &&
+            (q['pa']?.single.contains('@') ?? false) &&
+            (q['cu']?.single ?? 'INR') == 'INR') {
+          final amount = q['am']?.single ?? '';
+          final name = q['pn']?.single.trim() ?? '';
+          return Payment(
+            name.isEmpty || name.length > 50 ? 'Unverified recipient' : name,
+            RegExp(r'^[0-9]{1,7}(\.0{1,2})?$').hasMatch(amount)
+                ? int.parse(amount.split('.').first)
+                : 0,
+            text,
+          );
+        }
+      } on FormatException {
+        /* leave fields for manual review */
+      }
+    }
+  }
+  return Payment('Unverified recipient', 0, text);
+}
+
 String inspectLink(String raw) {
+  try {
+    return _describeLink(raw);
+  } on FormatException {
+    return 'Unreadable link';
+  }
+}
+
+String _describeLink(String raw) {
   final uri = Uri.tryParse(raw.trim());
   if (uri == null) return 'Unreadable link';
   if (uri.scheme == 'upi' && uri.host == 'pay') {
