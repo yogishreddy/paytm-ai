@@ -24,3 +24,4 @@ jobs:
         with:
           name: shield-android
           path: build/app/outputs/flutter-apk/app-debug.apk
+      - run: flutter build web --no-web-resources-cdn

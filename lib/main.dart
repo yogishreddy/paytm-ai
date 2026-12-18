@@ -411,6 +411,49 @@ Simulated details only. No transaction or complaint was submitted.''';
     ]);
   }
 
+  Widget decision(Review r) {
+    final confidence = r.message.confidence;
+    final call = p.consent && p.call;
+    final sharing = r.hold;
+    return box([
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: txt('How AI made this decision', 16, ink, FontWeight.bold),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          txt('Random Forest • ${r.model}/100'),
+          if (p.text.trim().isEmpty)
+            txt('No message supplied')
+          else ...[
+            txt('Message • ${r.message.tag}'),
+            txt(confidence == null
+                ? 'No matching terms'
+                : 'Top class confidence • ${(confidence * 100).toStringAsFixed(1)}% (40% cutoff)'),
+          ],
+          gap(),
+          txt('Minimum scores from safety rules', 15, ink, FontWeight.bold),
+          if (r.floors.isEmpty) txt('None applied'),
+          for (final rule in r.floors.entries)
+            txt('${rule.key} • ${rule.value}'),
+          gap(),
+          txt('Highest score wins • ${r.score}/100'),
+          if (call || sharing) ...[
+            gap(),
+            txt('What if we change the simulation?', 15, ink, FontWeight.bold),
+            if (call)
+              txt('Without unknown call • ${engine.assess(p, removeCall: true).score}/100'),
+            if (sharing)
+              txt('Without sharing • ${engine.assess(p, removeSharing: true).score}/100'),
+            if (call && sharing)
+              txt('Without both • ${engine.assess(p, removeCall: true, removeSharing: true).score}/100'),
+            txt('Other inputs stay fixed. This preview leaves checkout unchanged.', 13, grey),
+          ],
+          gap(),
+        ],
+      ),
+    ]);
+  }
+
   List<Widget> review() {
     final r = risk;
     final color = r.score >= 70
@@ -461,6 +504,8 @@ Simulated details only. No transaction or complaint was submitted.''';
         gap(6),
         txt('Model + safety rules • Demo score, not a probability', 13, grey),
       ]),
+      if (r.message.tag == 'Unknown' && p.text.trim().isNotEmpty)
+        box([txt('Message inconclusive. The text model cannot establish safety. Verify independently.', 16, red)]),
       if (r.score >= 40) voice(r.label, r.hold),
       button(
         [
@@ -471,8 +516,10 @@ Simulated details only. No transaction or complaint was submitted.''';
         () => finish('Cancelled'),
         r.score < 40,
       ),
+      decision(r),
       box([
         txt('Review details', 18, ink, FontWeight.bold),
+        txt('Observed signals only. Individual model contributions are unavailable.', 13, grey),
         for (final reason in r.reasons) ...[gap(8), txt('•  $reason')],
         if (r.reasons.isEmpty)
           txt('No additional flags. Verify the recipient before paying.'),
@@ -664,6 +711,7 @@ Simulated details only. No transaction or complaint was submitted.''';
       ]),
       box([
         title('Feature importance'),
+        txt('Across training data, independent of this payment.', 13, grey),
         for (int i = 0; i < data['names'].length; i++) ...[
           gap(),
           txt('${data['names'][i]}  •  ${pct(data['importance'][i])}'),

@@ -76,7 +76,11 @@ final scenarios = <String, Payment Function()>{
 };
 
 class Review {
-  const Review(this.score, this.label, this.reasons, this.hold);
+  const Review(this.score, this.label, this.reasons, this.hold,
+      this.model, this.floors, this.message);
+  final int model;
+  final Map<String, int> floors;
+  final ({String tag, double? confidence}) message;
   final int score;
   final String label;
   final List<String> reasons;
@@ -108,7 +112,9 @@ class Engine {
     return sum / trees.length;
   }
 
-  String classify(String message) {
+  String classify(String message) => analyze(message).tag;
+
+  ({String tag, double? confidence}) analyze(String message) {
     final m = data['nlp'];
     final words = RegExp('[a-z0-9]+')
         .allMatches(message.toLowerCase())
@@ -129,7 +135,7 @@ class Engine {
       norm += value * value;
       v[i] = value;
     }
-    if (norm == 0) return 'Unknown';
+    if (norm == 0) return (tag: 'Unknown', confidence: null);
     final scores = <double>[];
     for (int j = 0; j < m['classes'].length; j++) {
       double s = m['bias'][j];
@@ -139,30 +145,34 @@ class Engine {
       scores.add(s);
     }
     final best = scores.reduce(max);
-    if (scores.map((x) => exp(x - best)).reduce((a, b) => a + b) > 2.5) {
-      return 'Unknown';
-    }
-    return m['classes'][scores.indexOf(best)];
+    final confidence = 1.0 / scores.map((x) => exp(x - best)).reduce((a, b) => a + b);
+    final String tag = confidence < 0.4 ? 'Unknown' : m['classes'][scores.indexOf(best)];
+    return (tag: tag, confidence: confidence);
   }
 
-  Review assess(Payment p) {
-    final tag = classify(p.text);
+  Review assess(Payment p, {bool removeCall = false, bool removeSharing = false}) {
+    final message = analyze(p.text);
+    final tag = message.tag;
+    final call = p.consent && p.call && !removeCall;
+    final inputs = p.inputs;
+    if (p.consent && removeCall) inputs[3] = 0;
+    if (p.consent && removeSharing) inputs[4] = 0;
     final suspect = tag != 'Routine' && tag != 'Unknown';
-    final sharing = p.consent && p.share;
+    final sharing = p.consent && p.share && !removeSharing;
     final flagged = p.consent && p.link;
     final ratio = p.amount / p.usual;
     final large = p.fresh && p.amount >= 2000;
     final request = linkPattern.hasMatch(p.text);
-    final model = (100 * predict(p.inputs)).round();
-    final score = [
-      model,
-      if (sharing) 95,
-      if (flagged) 70,
-      if (request) 40,
-      if (suspect) 75,
-      if (large && ratio >= 8) 45,
-      if (large && p.consent && p.call) 70,
-    ].reduce(max);
+    final model = (100 * predict(inputs)).round();
+    final floors = <String, int>{
+      if (sharing) 'Screen sharing': 95,
+      if (flagged) 'Flagged link': 70,
+      if (request) 'Unverified link': 40,
+      if (suspect) 'Message pattern': 75,
+      if (large && ratio >= 8) 'Unusually large first payment': 45,
+      if (large && call) 'Unknown call during first transfer ≥ ₹2,000': 70,
+    };
+    final score = floors.values.fold<int>(model, max);
     return Review(
       score,
       suspect
@@ -173,10 +183,12 @@ class Engine {
           ? 'Suspicious link'
           : score >= 40
           ? 'Unusual transfer'
+          : tag == 'Unknown' && p.text.trim().isNotEmpty
+          ? 'Inconclusive message'
           : 'Routine',
       [
         if (sharing) 'Screen sharing active',
-        if (p.consent && p.call) 'Unknown caller on the line',
+        if (call) 'Unknown caller on the line',
         if (flagged) 'Flagged payment link',
         if (request) 'Unverified link in message',
         if (suspect) 'Message resembles ${tag.toLowerCase()} examples',
@@ -187,6 +199,9 @@ class Engine {
         if (!p.consent) 'Device signals unavailable',
       ],
       sharing,
+      model,
+      floors,
+      message,
     );
   }
 }

@@ -50,3 +50,19 @@ This independently built demo collects no PIN, moves no money and files no compl
 For the reporting reference see the [Government of India description of 1930 and the cybercrime portal](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2287674&lang=1&reg=1). Bank, Paytm, NPCI, DoT and I4C integrations require separate access and validation. No official affiliation is implied.
 
 Bundled Noto Sans Devanagari and Telugu fonts are distributed under their respective [Devanagari](assets/Devanagari-OFL.txt) and [Telugu](assets/Telugu-OFL.txt) licenses.
+
+## Inspect a decision
+
+Expand **How AI made this decision** below Cancel payment. The card separates the forest score, top text-class confidence and applicable minimum scores. The preview recomputes the model and rules with the call or sharing switched off, leaving the actual hold intact. A message can be inconclusive even when transaction risk is low. The scanner is English-only. Observed signals are context, not per-feature attribution.
+
+## Checkout policy benchmark
+
+Run `python ml/evaluate.py` with the pinned dependencies. This Python replay uses the shipped trees and text parameters and mirrors Dart rules. It checks the forest confusion matrix before counting confirmations and holds at 40/100 on the same 6,000 synthetic payments. Training and evaluation use the same generator. Training also ran with Python 3.12 and the pinned packages, reproducing the forest metrics and 16/16 pre-abstention labels.
+
+| Evaluation | Routine flagged / 4,694 | Fraud flagged / 1,306 |
+| --- | ---: | ---: |
+| Forest alone at 0.50 | 124 (2.64%) | 1,055 (80.78%) |
+| Checkout policy without messages | 315 (6.71%) | 1,125 (86.14%) |
+| Checkout policy with artificial message mix | 759 (16.17%) | 1,144 (87.60%) |
+
+Both policy runs include 304 sharing holds. The generator has no paired messages. The stress test assigns 85% empty text and 5% each grocery text, courier scam text and a demo UPI link independently of labels. It measures sensitivity to extra warnings. These rates cannot establish real-world fraud prevention, payment abandonment or pilot success.

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from simulation import sample
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -14,30 +15,14 @@ names = ['Amount (log)', 'Amount / usual (log)', 'First payment',
          'Unknown call', 'Sharing', 'Flagged link', 'Rapid payments', 'New device']
 
 
-def sample(n):
-    # Sample latent class first, then overlapping observations conditional on class.
-    y = rng.binomial(1, .22, n)
-    usual = np.maximum(1, rng.lognormal(7, .9, n).round())
-    amount = np.maximum(1, (usual * rng.lognormal(1.65*y, 1.05, n)).round())
-
-    def flag(low, high):
-        return rng.binomial(1, np.where(y, high, low))
-
-    devices = np.array([flag(.09, .58), flag(.012, .28), flag(.025, .46)]).T
-    devices[rng.random(n) < .25] = -1  # all device observations unavailable
-    x = np.column_stack([np.log1p(amount), np.log1p(amount/ usual), flag(.22, .84),
-                         devices, flag(.07, .32), flag(.03, .21)])
-    return x, y
-
-
 def metrics(y, pred):
     p, r, f, _ = precision_recall_fscore_support(y, pred, average='binary', zero_division=0)
     tn, fp, fn, tp = confusion_matrix(y, pred).ravel().tolist()
     return dict(precision=p, recall=r, f1=f, fpr=fp/(tn+fp), matrix=[tn, fp, fn, tp])
 
 
-x, y = sample(30000)
-test, labels = sample(6000)
+x, y = sample(rng, 30000)
+test, labels = sample(rng, 6000)
 model = RandomForestClassifier(n_estimators=32, max_depth=7, min_samples_leaf=12,
                                random_state=42).fit(x, y)
 prob = model.predict_proba(test)[:, 1]
