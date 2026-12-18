@@ -98,4 +98,3 @@ result = dict(trees=trees, names=names, importance=model.feature_importances_.to
               checks=[[row.tolist(), prediction] for row, prediction in zip(test[:24], prob[:24])])
 (ROOT / 'assets/model.json').write_text(json.dumps(result, separators=(',', ':')), encoding='utf8')
 print(result['metrics'], 'NLP', hits, '/', len(hold))
-

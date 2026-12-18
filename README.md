@@ -9,6 +9,8 @@ An interactive Flutter simulator of a payment intervention before PIN entry. Com
 |---|---|---|
 | ![Home](docs/screens/home.png) | ![Warning](docs/screens/warning.png) | ![Model lab](docs/screens/metrics.png) |
 
+[Watch the 36-second silent walkthrough](docs/Shield-Walkthrough.mp4) · [Android build and tests](https://github.com/yogishreddy/paytm-ai/actions/runs/50363759981)
+
 ## Three-minute walkthrough
 
 1. Tap **Try the digital arrest demo**. Enable **Use demo device signals** to include the simulated call and screen sharing. The preset message is analyzed even with those flags off.
