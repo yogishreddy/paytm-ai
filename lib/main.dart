@@ -92,16 +92,21 @@ class _DemoState extends State<Demo> {
     await stop();
     if (!mounted) return;
     final token = voiceId;
+    final fallback = [
+      'Voice unavailable. Read the warning above.',
+      'आवाज़ उपलब्ध नहीं है। ऊपर दी गई चेतावनी पढ़ें।',
+      'ఆడియో అందుబాటులో లేదు. పైన ఉన్న హెచ్చరిక చదవండి.',
+    ][language];
     try {
       final ok = await speech.setLanguage(
         ['en-IN', 'hi-IN', 'te-IN'][language],
       );
       if (!mounted || voiceId != token) return;
       if (ok != 1 || await speech.speak(s) != 1) {
-        toast('Voice unavailable. Read the warning above.');
+        if (mounted && voiceId == token) toast(fallback);
       }
     } catch (_) {
-      toast('Voice unavailable. Read the warning above.');
+      if (mounted && voiceId == token) toast(fallback);
     }
   }
 

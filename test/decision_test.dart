@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paytm_shield/advice.dart';
+import 'package:paytm_shield/main.dart' show Shield;
 import 'package:paytm_shield/risk.dart';
 
 void main() {
@@ -51,5 +54,24 @@ void main() {
       expect(warning('Unknown', i, false), isNotEmpty);
       expect(warning('Unrecognized', i, false), advice['Unknown']![i]);
     }
+  });
+
+  testWidgets('missing speech plugin leaves Telugu advice visible', (tester) async {
+    tester.view.physicalSize = const ui.Size(600, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(Shield(engine));
+    for (final label in ['Try the digital arrest demo', 'Use demo device signals',
+      'Review with Shield', 'తెలుగు', 'వినండి']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('ఆడియో అందుబాటులో లేదు'), findsOneWidget);
+    expect(find.text(warning('Digital arrest', 2, true)), findsOneWidget);
+    await tester.tap(find.text('How AI made this decision'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Without both'), findsOneWidget);
+    expect(find.text('Complete demo payment'), findsNothing);
   });
 }
