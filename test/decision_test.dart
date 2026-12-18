@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paytm_shield/advice.dart';
 import 'package:paytm_shield/main.dart' show Shield;
@@ -56,7 +57,18 @@ void main() {
     }
   });
 
-  testWidgets('missing speech plugin leaves Telugu advice visible', (tester) async {
+  testWidgets('unsupported voice leaves Telugu advice visible', (tester) async {
+    const channel = MethodChannel('flutter_tts');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? requested;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'setLanguage') {
+        requested = call.arguments as String;
+        return 0;
+      }
+      return 1;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     tester.view.physicalSize = const ui.Size(600, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -67,6 +79,8 @@ void main() {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(requested, 'te-IN');
     expect(find.textContaining('ఆడియో అందుబాటులో లేదు'), findsOneWidget);
     expect(find.text(warning('Digital arrest', 2, true)), findsOneWidget);
     await tester.tap(find.text('How AI made this decision'));
